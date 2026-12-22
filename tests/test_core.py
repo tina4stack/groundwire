@@ -636,8 +636,8 @@ class TestChatMemory(unittest.TestCase):
         m.add_turn("What is the capital of France?", "Paris")
         m.add_turn("How do I free a TFileStream?", "Call Free")
         ctx = m.context("and the FireDAC connection parameters?")
-        self.assertIn("TFDConnection", ctx)      # the relevant turn is retrieved
-        self.assertNotIn("Paris", ctx)           # the off-topic turn is not
+        self.assertIn("TFDConnection", ctx)
+        self.assertNotIn("Paris", ctx)
 
     def test_empty_history(self):
         from groundwire import ChatMemory
