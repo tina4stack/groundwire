@@ -144,3 +144,122 @@ def test_quote_vs_read_routing():
     # "how does chapter 2 start" is a quote (verbatim opening), not a read
     assert QUOTE_INTENT.search("how does chapter 2 start")
     assert not READ_INTENT.search("how does chapter 2 start")
+
+
+# --- colon-numbered divisions ("psalm 23", "john 3:16") -------------------- #
+# Two named divisions whose bodies number as chapter:verse and reset to 1:1.
+# Generic pattern (scripture, legal codes, specs) -- no bible-specific data.
+_ALPHA = "\n".join(f"{c}:{v} alpha ch{c} v{v} lorem ipsum dolor sit amet."
+                   for c in range(1, 4) for v in range(1, 9))
+_PSALMS = "\n".join(f"{c}:{v} psalms ch{c} v{v} the field of green pastures."
+                    for c in range(1, 26) for v in range(1, 7))
+NUMBERED = f"The Book of Alpha\n\n{_ALPHA}\n\nThe Book of Psalms\n\n{_PSALMS}\n"
+
+
+def _numreg():
+    return SpanRegistry().register_file("lib/scripture.txt", NUMBERED)
+
+
+def test_numbered_divisions_parsed():
+    reg = _numreg()
+    divs = reg.numbered["lib/scripture.txt"]
+    assert len(divs) == 2                              # Alpha + Psalms
+    assert divs[1]["primary"] == "psalms"
+    assert 23 in divs[1]["chapters"]                   # Psalm 23 exists
+
+
+def test_positional_quote_resolves_to_right_division():
+    reg = _numreg()
+    cands = reg.resolve("quote psalm 23")
+    assert cands, "psalm 23 should resolve structurally"
+    txt = reg.text_of(cands[0][0])
+    assert "psalms ch23 v1" in txt                     # the RIGHT chapter
+    assert "alpha" not in txt                          # not the other division
+
+
+def test_positional_quote_is_case_insensitive():
+    reg = _numreg()
+    assert reg.resolve("Quote PSALM 23")               # uppercase resolves too
+
+
+def test_verse_level_reference():
+    reg = _numreg()
+    cands = reg.resolve("quote alpha 2:3")
+    assert cands
+    txt = reg.text_of(cands[0][0])
+    assert "alpha ch2 v3" in txt
+    assert "ch2 v4" not in txt                          # exactly that verse
+
+
+def test_unmatched_division_does_not_resolve():
+    reg = _numreg()
+    assert not reg.resolve("quote leviticus 5")        # no such division here
+
+
+def test_glued_and_punctuated_positional_forms():
+    reg = _numreg()
+    for q in ("psalm23", "Psalm23", "psalm-23", "psalm.23", "psalm 23"):
+        cands = reg.resolve(q)
+        assert cands, f"{q!r} should resolve"
+        assert "psalms ch23 v1" in reg.text_of(cands[0][0]), q
+    # a name that isn't a division must NOT resolve, even glued
+    assert not reg.resolve("python3 tutorial")
+
+
+def test_non_monotonic_colon_data_is_not_addressable():
+    """Sports scores / ratios / clock times use 'N:M' but jump around -- they
+    must NOT be mistaken for a numbered book, or 'results 3' would 'quote' a row."""
+    res = [(1,1),(2,1),(3,0),(2,2),(1,1),(4,2),(3,3),(0,0),(2,1),(1,0),
+           (3,1),(2,0),(1,2),(5,1),(2,2),(1,1),(3,2),(0,1),(4,4),(2,3),(1,1),(3,0)]
+    scores = "League Results\n\n" + "\n".join(
+        f"{h}:{a} home {h} away {a} match report." for h, a in res)
+    reg = SpanRegistry().register_file("lib/scores.txt", scores)
+    assert "lib/scores.txt" not in reg.numbered          # not detected as a book
+    assert not reg.resolve("results 3")                  # nothing to quote
+    assert not reg.resolve("league 3")
+
+
+# --- label-aware structural refs (article/section nesting, roman, inline body) --
+def _legal():
+    parts = []
+    for a in ("I", "II"):                                # Article > Section
+        parts.append(f"Article {a}.")
+        for s in range(1, 9):                            # Sections 1..8
+            parts.append(f"Section {s}. provision for article {a} section {s} "
+                         + "lorem ipsum dolor sit amet " * 20)
+    return SpanRegistry().register_file("lib/code.txt", "\n\n".join(parts))
+
+
+def test_bare_section_uses_printed_label_not_position():
+    reg = _legal()
+    c = reg.resolve("section 8")           # NOT the 8th marker -> the labelled S8
+    assert c and "article I section 8" in reg.text_of(c[0][0])
+    # inline body on the header line is captured in full (not dropped as a stub)
+    assert reg.text_of(c[0][0]).lstrip().startswith("Section 8.")
+
+
+def test_nested_reference_scopes_to_parent():
+    reg = _legal()
+    c = reg.resolve("article 2 section 8")           # Section 8 INSIDE Article II
+    assert c and "article II section 8" in reg.text_of(c[0][0])
+    # order-independent: "section 8 of article 2" means the same
+    c2 = reg.resolve("section 8 of article 2")
+    assert c2 and "article II section 8" in reg.text_of(c2[0][0])
+
+
+def test_roman_and_word_labels_and_amendments():
+    body = "rights retained by the people " * 25
+    text = ("Amendment I.\n\n" + body
+            + "\n\nAmendment II.\n\n" + body
+            + "\n\nAmendment XIV.\n\n" + "equal protection of the laws " * 25)
+    reg = SpanRegistry().register_file("lib/bill.txt", text)
+    assert reg.resolve("amendment 14")               # arabic
+    assert reg.resolve("amendment xiv")              # roman -> 14
+
+
+def test_single_sequence_sonnet():
+    text = "\n\n".join(f"Sonnet {n}\n\nverse for sonnet {n} " + "beauty truth " * 40
+                       for n in range(1, 31))
+    reg = SpanRegistry().register_file("lib/sonnets.txt", text)
+    c = reg.resolve("sonnet 18")
+    assert c and "verse for sonnet 18" in reg.text_of(c[0][0])

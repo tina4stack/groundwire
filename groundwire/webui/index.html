@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>groundwire</title>
+<link rel="icon" type="image/png" href="/static/groundwire-64.png">
+<link rel="apple-touch-icon" href="/static/groundwire-64.png">
+<script src="/static/tina4js.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f1e8; --panel:#fffdf8; --ink:#26211d; --muted:#8a8178;
+    --line:#e6ded0; --rust:#c15831; --rust-ink:#fff; --accent:#40e0d0;
+    --code:#2b2521; --code-ink:#f0e9df;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#1c1a18;--panel:#252220;--ink:#ece5da;--muted:#9a9186;
+      --line:#39332d;--rust:#c96a41;--code:#141210;--code-ink:#e8e0d5;}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 -apple-system,Segoe UI,Roboto,"Segoe UI Emoji",
+    "Apple Color Emoji","Noto Color Emoji",sans-serif;
+    background:var(--bg);color:var(--ink);height:100vh;overflow:hidden}
+  #app{display:grid;grid-template-columns:230px 1fr;height:100vh}
+  .side{background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;overflow:hidden}
+  .brand{display:flex;align-items:center;gap:8px;padding:14px 16px;
+    font-weight:700;border-bottom:1px solid var(--line)}
+  .brand img{width:22px;height:22px}
+  .newbtn{margin:10px;padding:9px;border:1px solid var(--line);border-radius:8px;
+    background:transparent;color:var(--ink);cursor:pointer;font-weight:600}
+  .newbtn:hover{border-color:var(--rust)}
+  .convs{flex:1;overflow-y:auto;padding:4px}
+  .conv{padding:8px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+  .conv:hover{background:var(--bg)}
+  .conv.on{background:var(--bg);color:var(--ink);font-weight:600}
+  .main{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  .top{display:flex;align-items:center;gap:10px;padding:10px 16px;
+    border-bottom:1px solid var(--line);background:var(--panel)}
+  .top select{padding:6px 8px;border:1px solid var(--line);border-radius:7px;
+    background:var(--bg);color:var(--ink)}
+  .grow{flex:1}
+  .pill{padding:5px 10px;border:1px solid var(--line);border-radius:20px;
+    background:transparent;color:var(--muted);cursor:pointer;font-size:12px}
+  .pill.on{background:var(--rust);color:var(--rust-ink);border-color:var(--rust)}
+  .body{flex:1;display:grid;grid-template-columns:1fr;overflow:hidden}
+  .body.dbg{grid-template-columns:1fr 380px}
+  .chat{overflow-y:auto;padding:20px 8%;display:flex;flex-direction:column;gap:14px}
+  .msg{max-width:80ch}
+  .msg .who{font-size:11px;text-transform:uppercase;letter-spacing:.05em;
+    color:var(--muted);margin-bottom:3px}
+  .msg .txt{white-space:pre-wrap;word-wrap:break-word}
+  .msg.user .txt{background:var(--panel);border:1px solid var(--line);
+    padding:10px 12px;border-radius:10px}
+  .foot{color:var(--muted);font-size:12px;border-top:1px dashed var(--line);
+    margin-top:8px;padding-top:5px}
+  /* rendered markdown (assistant messages) */
+  .md{white-space:normal}
+  .md>:first-child{margin-top:0} .md>:last-child{margin-bottom:0}
+  .md p{margin:0 0 10px}
+  .md h1,.md h2,.md h3,.md h4{margin:14px 0 6px;line-height:1.3;font-weight:700}
+  .md h1{font-size:1.4em} .md h2{font-size:1.25em}
+  .md h3{font-size:1.1em} .md h4{font-size:1em}
+  .md ul,.md ol{margin:0 0 10px;padding-left:22px}
+  .md li{margin:2px 0} .md li>ul,.md li>ol{margin:2px 0}
+  .md strong{font-weight:700} .md em{font-style:italic}
+  .md a{color:var(--rust)}
+  .md hr{border:none;border-top:1px solid var(--line);margin:12px 0}
+  .md blockquote{margin:0 0 10px;padding:2px 0 2px 12px;
+    border-left:3px solid var(--rust);color:var(--muted)}
+  .md code{background:var(--line);padding:1px 5px;border-radius:4px;
+    font:12.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}
+  .md pre{background:var(--code);color:var(--code-ink);padding:12px;
+    border-radius:8px;overflow:auto;margin:0 0 10px}
+  .md pre code{background:none;padding:0;color:inherit}
+  .md table{border-collapse:collapse;margin:0 0 10px;font-size:13px}
+  .md th,.md td{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  .md th{background:var(--panel);font-weight:700}
+  .composer{border-top:1px solid var(--line);padding:12px 8%;background:var(--panel)}
+  .composer form{display:flex;gap:8px;align-items:flex-end}
+  textarea{flex:1;resize:none;min-height:44px;max-height:180px;padding:10px 12px;
+    border:1px solid var(--line);border-radius:10px;background:var(--bg);
+    color:var(--ink);font:inherit}
+  .send{padding:10px 16px;border:none;border-radius:10px;background:var(--rust);
+    color:var(--rust-ink);font-weight:700;cursor:pointer}
+  .send:disabled{opacity:.5;cursor:default}
+  .panel{border-left:1px solid var(--line);background:var(--panel);
+    overflow-y:auto;padding:14px}
+  .panel h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;
+    letter-spacing:.05em;color:var(--muted)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;
+    font-weight:700;background:var(--rust);color:var(--rust-ink)}
+  .srcrow{font-size:12px;color:var(--muted);padding:2px 0}
+  pre.ctx{background:var(--code);color:var(--code-ink);padding:10px;
+    border-radius:8px;white-space:pre-wrap;word-wrap:break-word;font-size:12px;
+    max-height:40vh;overflow:auto}
+  .sec{margin-top:18px}
+  .path{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 0;
+    border-bottom:1px solid var(--line)}
+  .path .p{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lo{font-size:10px;padding:1px 5px;border-radius:5px;background:var(--line);color:var(--ink)}
+  .x{cursor:pointer;color:var(--muted)} .x:hover{color:var(--rust)}
+  input[type=text]{width:100%;padding:7px 9px;border:1px solid var(--line);
+    border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+  label.chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:6px 0}
+  .addbtn{width:100%;padding:7px;border:1px solid var(--rust);border-radius:7px;
+    background:transparent;color:var(--rust);cursor:pointer;font-weight:600;margin-top:6px}
+  .copy{font-size:11px;cursor:pointer;color:var(--rust);float:right}
+  /* setup modal */
+  .gear{cursor:pointer;font-size:16px;border:none;background:none;color:var(--muted);padding:2px 4px}
+  .gear:hover{color:var(--rust)}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;
+    align-items:center;justify-content:center;z-index:50}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    width:580px;max-width:92vw;max-height:88vh;overflow-y:auto;padding:20px 22px;
+    box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .card h2{margin:0 0 2px;font-size:18px}
+  .card .sub{color:var(--muted);font-size:12px;margin:0 0 8px}
+  .card h3{margin:18px 0 8px;color:var(--ink);font-size:13px;text-transform:none;letter-spacing:0}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:middle}
+  .dot.up{background:#3fae5a} .dot.down{background:var(--rust)}
+  .row{display:flex;gap:8px;align-items:center;margin:6px 0}
+  .row input[type=text]{flex:1}
+  .btn{padding:7px 12px;border:1px solid var(--line);border-radius:7px;background:var(--bg);
+    color:var(--ink);cursor:pointer;font-weight:600;white-space:nowrap;font:inherit}
+  .btn:hover{border-color:var(--rust)} .btn:disabled{opacity:.5;cursor:default}
+  .btn.pri{background:var(--rust);color:var(--rust-ink);border-color:var(--rust)}
+  .mlist{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .chip{padding:3px 10px;border:1px solid var(--line);border-radius:20px;font-size:12px;
+    cursor:pointer;background:var(--bg)} .chip:hover{border-color:var(--rust)}
+  .hint{font-size:12px;color:var(--muted);background:var(--bg);border:1px dashed var(--line);
+    border-radius:8px;padding:8px 10px;margin:8px 0}
+  .brow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .ok{color:#3fae5a;font-size:12px;font-weight:600} .no{color:var(--rust);font-size:12px;font-weight:600}
+  select.sel{padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+  code.k{font:12px ui-monospace,SFMono-Regular,monospace;background:var(--line);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const { signal, computed, html } = Tina4;
+
+// -- markdown -> safe HTML (offline, no deps; escape FIRST so it's XSS-safe) --
+function esc(s){ return s.replace(/[&<>"]/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function mdInline(s){                       // s is already HTML-escaped
+  return s
+    .replace(/`([^`]+)`/g, (_,c)=>"<code>"+c+"</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+             '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function mdTableRow(line){ return line.trim().replace(/^\||\|$/g,"").split("|"); }
+function mdToHtml(src){ return mdBlocks(esc(src)); }
+function mdBlocks(text){                     // text is ALREADY html-escaped
+  const lines = text.split("\n");
+  let out = "", i = 0;
+  const P = /^(#{1,6}\s|&gt;\s?|\s*[-*+]\s+|\s*\d+[.)]\s+|```|\s*\|.*\|\s*$)/;
+  while(i < lines.length){
+    const line = lines[i];
+    if(/^\s*```/.test(line)){                                   // fenced code
+      const code = []; i++;
+      while(i < lines.length && !/^\s*```/.test(lines[i])){ code.push(lines[i]); i++; }
+      i++; out += "<pre><code>"+code.join("\n")+"</code></pre>"; continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);                  // heading
+    if(h){ const n=h[1].length; out += `<h${n}>`+mdInline(h[2])+`</h${n}>`; i++; continue; }
+    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){ out += "<hr>"; i++; continue; }  // rule
+    if(/^\s*\|.*\|\s*$/.test(line) && i+1 < lines.length         // table
+       && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i+1])){
+      const head = mdTableRow(line); i += 2; const rows = [];
+      while(i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])){ rows.push(mdTableRow(lines[i])); i++; }
+      out += "<table><thead><tr>"+head.map(c=>"<th>"+mdInline(c.trim())+"</th>").join("")+
+             "</tr></thead><tbody>"+rows.map(r=>"<tr>"+r.map(c=>"<td>"+mdInline(c.trim())+"</td>").join("")+"</tr>").join("")+
+             "</tbody></table>"; continue;
+    }
+    if(/^&gt;\s?/.test(line)){                                   // blockquote
+      const q = [];
+      while(i < lines.length && /^&gt;\s?/.test(lines[i])){ q.push(lines[i].replace(/^&gt;\s?/,"")); i++; }
+      out += "<blockquote>"+mdBlocks(q.join("\n"))+"</blockquote>"; continue;
+    }
+    if(/^\s*[-*+]\s+/.test(line)){                               // unordered list
+      const items = [];
+      while(i < lines.length && /^\s*[-*+]\s+/.test(lines[i])){ items.push(lines[i].replace(/^\s*[-*+]\s+/,"")); i++; }
+      out += "<ul>"+items.map(t=>"<li>"+mdInline(t)+"</li>").join("")+"</ul>"; continue;
+    }
+    if(/^\s*\d+[.)]\s+/.test(line)){                             // ordered list
+      const items = [];
+      while(i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])){ items.push(lines[i].replace(/^\s*\d+[.)]\s+/,"")); i++; }
+      out += "<ol>"+items.map(t=>"<li>"+mdInline(t)+"</li>").join("")+"</ol>"; continue;
+    }
+    if(line.trim()===""){ i++; continue; }                      // blank
+    const para = [];                                            // paragraph
+    while(i < lines.length && lines[i].trim()!=="" && !P.test(lines[i])){ para.push(lines[i]); i++; }
+    out += "<p>"+mdInline(para.join(" "))+"</p>";                // soft-wrap lines
+  }
+  return out;
+}
+// render an assistant message: markdown body + the groundwire audit footer split
+// out and styled muted. Returns a DOM node (tina4js embeds Nodes verbatim).
+function renderRich(content){
+  const el = document.createElement("div"); el.className = "md";
+  let body = content, foot = "";
+  const idx = content.indexOf("\n\n— groundwire ▸");
+  if(idx >= 0){ body = content.slice(0, idx); foot = content.slice(idx+2).trim(); }
+  el.innerHTML = mdToHtml(body) + (foot ? '<div class="foot">'+esc(foot)+"</div>" : "");
+  return el;
+}
+
+// -- state ------------------------------------------------------------------
+const models = signal([]);            const model = signal(null);
+const conversations = signal([]);     const convId = signal(null);
+const messages = signal([]);          // committed [{role,content,sources?}]
+const streamText = signal("");        const streaming = signal(false);
+const input = signal("");
+const sources = signal([]);           // sanctioned paths
+const debug = signal(null);           // {mode, context, sources}
+const showPanel = signal(true);
+const newPath = signal("");           const newLocal = signal(false);
+// setup / settings
+const showSetup = signal(false);      const status = signal(null);
+const hostVal = signal("");           const busy = signal(false);
+const bName = signal("");             const bType = signal("gemini");
+const bModel = signal("");
+
+// -- api --------------------------------------------------------------------
+const J = (r) => r.json();
+async function post(url, b){ return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(J); }
+async function loadModels(){ const d = await fetch("/api/models").then(J); models.value = d.models; if(!model.value) model.value = d.default; }
+async function loadConvs(){ conversations.value = await fetch("/api/conversations").then(J); }
+async function loadSources(){ sources.value = await fetch("/api/sources").then(J); }
+async function openConv(id){ const c = await fetch("/api/conversations/"+id).then(J); convId.value=id; messages.value = c.messages || []; }
+function newChat(){ convId.value=null; messages.value=[]; streamText.value=""; debug.value=null; }
+
+async function addSource(){
+  if(!newPath.value.trim()) return;
+  sources.value = await post("/api/sources", {path:newPath.value.trim(), local_only:newLocal.value});
+  newPath.value=""; newLocal.value=false;
+}
+async function toggleSource(id, enabled){ sources.value = await post("/api/sources/toggle", {id, enabled}); }
+async function removeSource(id){ sources.value = await post("/api/sources/remove", {id}); }
+
+// -- setup / settings -------------------------------------------------------
+async function loadStatus(){ status.value = await fetch("/api/status").then(J); }
+function openSetup(){ showSetup.value = true; loadStatus().then(()=>{ hostVal.value = (status.value&&status.value.ollama.host) || "127.0.0.1:11434"; }); }
+async function applyCfg(body){ busy.value=true; try{ status.value = await post("/api/config", body); await loadModels(); } finally { busy.value=false; } }
+async function saveHost(){ await applyCfg({ollama_host: hostVal.value.trim()}); }
+async function recheck(){ await loadStatus(); await loadModels(); }
+async function addBackend(){ if(!bModel.value.trim()) return; await applyCfg({add_backend:{name:bName.value.trim(), type:bType.value, model:bModel.value.trim()}}); bName.value=""; bModel.value=""; }
+async function removeBackend(name){ await applyCfg({remove_backend:name}); }
+async function useModel(name){ await applyCfg({default:name}); model.value = name; }
+
+// -- send a turn (inspect first, then stream) -------------------------------
+async function send(){
+  const text = input.value.trim();
+  if(!text || streaming.value) return;
+  input.value = "";
+  messages.value = [...messages.value, {role:"user", content:text}];
+  streaming.value = true; streamText.value = "";
+  // DEBUG: what will be injected (accuracy audit) — before the model answers
+  debug.value = await post("/api/inspect", {message:text, backend:model.value});
+  const payload = {conv_id: convId.value, message:text, backend:model.value};
+  try{
+    const resp = await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf="";
+    for(;;){
+      const {done, value} = await reader.read(); if(done) break;
+      buf += dec.decode(value,{stream:true}); let i;
+      while((i = buf.indexOf("\n\n")) >= 0){
+        const raw = buf.slice(0,i); buf = buf.slice(i+2);
+        let ev="message", data="";
+        for(const line of raw.split("\n")){
+          if(line.startsWith("event:")) ev=line.slice(6).trim();
+          else if(line.startsWith("data:")) data=line.slice(5).trim();
+        }
+        if(!data) continue; const obj = JSON.parse(data);
+        if(ev==="meta") convId.value = obj.conv_id;
+        else if(ev==="delta") streamText.value += obj.text;
+        else if(ev==="error") streamText.value += "\n[error: "+obj.message+"]";
+      }
+    }
+  }catch(e){ streamText.value += "\n[connection error: "+e.message+"]"; }
+  messages.value = [...messages.value, {role:"assistant", content:streamText.value}];
+  streamText.value=""; streaming.value=false;
+  loadConvs();
+}
+
+function copyBug(){
+  const d = debug.value || {};
+  const report = ["## groundwire bug report",
+    "model: "+model.value, "mode: "+(d.mode||"—"),
+    "sources: "+JSON.stringify(d.sources||[]),
+    "--- injected context ---", d.context||"(none)",
+    "--- transcript ---",
+    ...messages.value.map(m=>m.role.toUpperCase()+": "+m.content)].join("\n");
+  navigator.clipboard.writeText(report);
+}
+
+// -- render -----------------------------------------------------------------
+const app = html`
+<div class="side">
+  <div class="brand"><img src="/static/groundwire-64.png" alt=""> groundwire</div>
+  <button class="newbtn" @click=${newChat}>+ New chat</button>
+  <div class="convs">${() => conversations.value.map(c => html`
+    <div class=${() => "conv" + (c.id===convId.value ? " on" : "")}
+         @click=${() => openConv(c.id)}>${c.title || "Untitled"}</div>`)}</div>
+</div>
+
+<div class="main">
+  <div class="top">
+    <select @change=${(e)=>{ model.value = e.target.value; }}>
+      ${() => models.value.map(m => html`
+        <option value=${m} ?selected=${() => m===model.value}>${m}</option>`)}
+    </select>
+    ${() => models.value.length===0 ? html`
+      <span class="hint" style="margin:0;padding:4px 9px;cursor:pointer"
+            @click=${openSetup}>No model — open Setup ⚙</span>` : null}
+    <span class="grow"></span>
+    <button class="gear" title="Setup" @click=${openSetup}>⚙</button>
+    <button class=${() => "pill" + (showPanel.value ? " on" : "")}
+            @click=${() => showPanel.value = !showPanel.value}>🔍 Debug</button>
+  </div>
+
+  <div class=${() => "body" + (showPanel.value ? " dbg" : "")}>
+    <div class="chat">
+      ${() => messages.value.map(m => html`
+        <div class=${"msg "+m.role}>
+          <div class="who">${m.role}</div>
+          <div class="txt">${m.role==="assistant" ? renderRich(m.content) : m.content}</div>
+        </div>`)}
+      ${() => streaming.value ? html`
+        <div class="msg assistant"><div class="who">assistant</div>
+          <div class="txt">${() => streamText.value ? renderRich(streamText.value) : "…"}</div></div>` : null}
+    </div>
+
+    <div class="panel" ?hidden=${() => !showPanel.value}>
+      <h3>Debug <span class="copy" @click=${copyBug}>copy bug report</span></h3>
+      ${() => debug.value ? html`
+        <p>route: <span class="tag">${debug.value.mode}</span></p>
+        <h3 class="sec">Sources injected</h3>
+        ${() => (debug.value.sources||[]).map(s => html`
+          <div class="srcrow">${s.source} <b>${String(s.ref)}</b></div>`)}
+        <h3 class="sec">Injected context (verbatim)</h3>
+        <pre class="ctx">${() => debug.value.context || "(nothing injected)"}</pre>
+      ` : html`<p style="color:var(--muted)">Send a message to see exactly what
+        context groundwire injects — before the model answers.</p>`}
+
+    </div>
+  </div>
+
+  <div class="composer">
+    <form @submit=${(e)=>{ e.preventDefault(); send(); }}>
+      <textarea placeholder="Ask about your files…" .value=${input}
+        @input=${(e)=>{ input.value=e.target.value; }}
+        @keydown=${(e)=>{ if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); send(); } }}></textarea>
+      <button class="send" type="submit" ?disabled=${() => streaming.value || !input.value.trim()}>
+        ${() => streaming.value ? "…" : "Send"}</button>
+    </form>
+  </div>
+</div>
+
+${() => showSetup.value ? html`
+<div class="modal" @click=${(e)=>{ if(e.target.classList.contains("modal")) showSetup.value=false; }}>
+  <div class="card">
+    <h2>Setup</h2>
+    <p class="sub">Pick the model groundwire answers with. Your files stay on this
+      machine; cloud API keys are read from the environment, never stored here.</p>
+
+    <h3>Local Ollama</h3>
+    ${() => { const o = (status.value && status.value.ollama) || {running:false,models:[],host:""};
+      return html`
+      <p><span class=${"dot " + (o.running ? "up" : "down")}></span>
+         <b>${o.running ? "Running" : "Not running"}</b> &nbsp;<code class="k">${o.host}</code></p>
+      <div class="row">
+        <input type="text" .value=${hostVal} @input=${(e)=>{ hostVal.value=e.target.value; }}
+               placeholder="127.0.0.1:11434">
+        <button class="btn" @click=${saveHost} ?disabled=${()=>busy.value}>Save</button>
+        <button class="btn" @click=${recheck} ?disabled=${()=>busy.value}>Recheck</button>
+      </div>
+      ${() => o.running
+        ? (o.models.length
+            ? html`<div class="mlist">${o.models.map(m => html`
+                <span class="chip" title="Set as default" @click=${()=>useModel(m)}
+                  >${m}${(status.value && status.value.default)===m ? " ✓" : ""}</span>`)}</div>`
+            : html`<div class="hint">Ollama is running but has no chat models. Pull one —
+                <code class="k">ollama pull qwen2.5:7b</code> — then Recheck.</div>`)
+        : html`<div class="hint">Can't reach Ollama. Install it from ollama.com and run
+            <code class="k">ollama serve</code>, then Recheck — or add a cloud model below.</div>`}
+      `; }}
+
+    <h3>Cloud models</h3>
+    ${() => ((status.value && status.value.cloud) || []).map(c => html`
+      <div class="brow">
+        <b>${c.name}</b> <span style="color:var(--muted)">${c.model}</span>
+        <span class="grow"></span>
+        ${c.key_present ? html`<span class="ok">key set</span>`
+                        : html`<span class="no">set ${c.key_env}</span>`}
+        <span class="x" @click=${()=>removeBackend(c.name)}>✕</span>
+      </div>`)}
+    <div class="row">
+      <select class="sel" @change=${(e)=>{ bType.value=e.target.value; }}>
+        ${() => ((status.value && status.value.providers) || ["gemini"]).map(p => html`
+          <option value=${p} ?selected=${()=>p===bType.value}>${p}</option>`)}
+      </select>
+      <input type="text" placeholder="model id — gpt-4o, gemini-2.0-flash…"
+             .value=${bModel} @input=${(e)=>{ bModel.value=e.target.value; }}>
+      <button class="btn pri" @click=${addBackend} ?disabled=${()=>busy.value}>Add</button>
+    </div>
+    <input type="text" placeholder="display name (optional)" .value=${bName}
+           @input=${(e)=>{ bName.value=e.target.value; }} style="margin-top:2px">
+    <div class="hint">Cloud keys come from environment variables
+      (<code class="k">OPENAI_API_KEY</code>, <code class="k">GEMINI_API_KEY</code>, …).
+      Set the variable and restart the app; the key then shows as “set”.</div>
+
+    <h3>Default model</h3>
+    <div class="row">
+      <select class="sel" @change=${(e)=>useModel(e.target.value)}>
+        ${() => { const bs = (status.value && status.value.backends) || [];
+          return bs.length
+            ? bs.map(m => html`<option value=${m}
+                ?selected=${()=>m===(status.value && status.value.default)}>${m}</option>`)
+            : html`<option>— none configured —</option>`; }}
+      </select>
+    </div>
+
+    <h3>Memory sources</h3>
+    <p class="sub">Folders groundwire may retrieve from. Nothing is indexed until you add one.</p>
+    ${() => sources.value.map(s => html`
+      <div class="brow">
+        <input type="checkbox" ?checked=${s.enabled}
+               @change=${(e)=>toggleSource(s.id, e.target.checked)}>
+        <span title=${s.path}>${s.scope}</span>
+        ${() => s.local_only ? html`<span class="lo">local-only</span>` : null}
+        <span class="grow"></span>
+        <span class="x" @click=${()=>removeSource(s.id)}>✕</span>
+      </div>`)}
+    <div class="row">
+      <input type="text" placeholder="/path/to/folder" .value=${newPath}
+             @input=${(e)=>{ newPath.value=e.target.value; }}>
+      <button class="btn" @click=${addSource}>Add folder</button>
+    </div>
+    <label class="chk"><input type="checkbox" ?checked=${newLocal}
+      @change=${(e)=>{ newLocal.value=e.target.checked; }}> local-only (hide from cloud models)</label>
+
+    <div class="row" style="margin-top:14px">
+      <span class="grow"></span>
+      <button class="btn pri" @click=${()=>{ showSetup.value=false; }}>Done</button>
+    </div>
+  </div>
+</div>` : null}`;
+
+document.getElementById("app").append(app);
+loadModels(); loadConvs(); loadSources();
+</script>
+</body>
+</html>
