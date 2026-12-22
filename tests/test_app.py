@@ -1,72 +1,112 @@
-"""Session pipeline tests with a fake backend (no network)."""
-from groundwire.backends import Backend
+"""Session pipeline tests against a REAL model: Ollama, no fakes.
+
+What the model is SENT is read from Session._plan(), the one builder that
+turn() dispatches and inspect() audits, so those assertions need no model at
+all. The turns that do call a model go to a real Ollama server.
+
+Ollama must be running with the test model pulled; a missing server or model
+FAILS the run (it is not skipped). Override with:
+  GROUNDWIRE_TEST_OLLAMA   host:port      (default 127.0.0.1:11434)
+  GROUNDWIRE_TEST_MODEL    an Ollama tag  (default qwen2.5:0.5b, as in CI)
+"""
+import os
+
+import pytest
+
+from groundwire.backends import OllamaBackend
+from groundwire.config import ollama_status
 from groundwire.store import Store
 from groundwire.app import Session
 
+OLLAMA_HOST = os.environ.get("GROUNDWIRE_TEST_OLLAMA", "127.0.0.1:11434")
+OLLAMA_MODEL = os.environ.get("GROUNDWIRE_TEST_MODEL", "qwen2.5:0.5b")
 
-class FakeBackend(Backend):
-    """Records the messages it's sent; returns a fixed answer. Because it never
-    emits a [[SPAN:…]] handle, quote turns exercise the verbatim FALLBACK."""
-    name = "fake"
 
-    def __init__(self):
-        self.seen = []
+@pytest.fixture(scope="module")
+def ollama():
+    """The real backend. Fails loudly, never skips, when it can't be reached."""
+    status = ollama_status(OLLAMA_HOST)
+    assert status["running"], (
+        f"Ollama is not running on {OLLAMA_HOST}: start it with 'ollama serve' "
+        "(or set GROUNDWIRE_TEST_OLLAMA)")
+    assert any(m == OLLAMA_MODEL or m.split(":")[0] == OLLAMA_MODEL
+               for m in status["models"]), (
+        f"model {OLLAMA_MODEL} is not pulled on {OLLAMA_HOST} "
+        f"(have {status['models']}): run 'ollama pull {OLLAMA_MODEL}' "
+        "or set GROUNDWIRE_TEST_MODEL")
+    return OllamaBackend(host=OLLAMA_HOST, model=OLLAMA_MODEL, timeout=300)
 
-    def chat(self, messages, *, stream=True, options=None):
-        self.seen.append((messages, options))
-        return iter(["ANSWER"]) if stream else ["ANSWER"]
 
-    def complete(self, messages, options=None):
-        self.seen.append((messages, options))
-        return "ANSWER"
+def _backend():
+    """A real backend for sessions whose tests never call the model."""
+    return OllamaBackend(host=OLLAMA_HOST, model=OLLAMA_MODEL)
+
+
+def _plan(sess, q):
+    """Exactly what a turn would send the model for q, without sending it."""
+    backend = sess.backends[sess.default_backend]
+    mem, spans = sess._index_for(backend)
+    return sess._plan(q, [{"role": "user", "content": q}], mem, spans)
 
 
 DOC = ("CHAPTER I\n\nALPHA_ONE the first chapter body. " + "a " * 300 +
        "\n\nCHAPTER II\n\nBETA_TWO the second chapter body. " + "b " * 300)
 
 
-def _session(tmp_path):
+def _session(tmp_path, backend=None):
     folder = tmp_path / "docs"
     folder.mkdir()
     (folder / "book.txt").write_text(DOC, encoding="utf-8")
     store = Store(str(tmp_path / "g.db"))
     store.add_path(str(folder), "docs")
-    fb = FakeBackend()
-    return Session(store, {"fake": fb}, "fake"), fb, store
+    return Session(store, {"ollama": backend or _backend()}, "ollama"), store
 
 
-def test_normal_turn_injects_context_and_appends_footer(tmp_path):
-    sess, fb, _ = _session(tmp_path)
+def test_normal_turn_sends_grounding_context(tmp_path):
+    sess, _ = _session(tmp_path)
+    plan = _plan(sess, "what is in the first chapter body?")
+    assert plan["mode"] == "normal"
+    sysmsgs = [m for m in plan["messages"] if m["role"] == "system"]
+    assert sysmsgs and "CONTEXT" in sysmsgs[0]["content"]       # grounding sent
+    assert "ALPHA_ONE" in sysmsgs[0]["content"]                 # the right chunk
+
+
+def test_normal_turn_answers_and_appends_footer(tmp_path, ollama):
+    sess, _ = _session(tmp_path, ollama)
     out = "".join(sess.turn(None, "what is in the first chapter body?"))
-    assert "ANSWER" in out
-    assert "— groundwire ▸ retrieved:" in out                # audit footer
-    # the backend was handed a system CONTEXT block (grounding)
-    sysmsgs = [m for m in fb.seen[-1][0] if m["role"] == "system"]
-    assert sysmsgs and "CONTEXT" in sysmsgs[0]["content"]
+    answer, _, footer = out.partition("— groundwire ▸ retrieved:")
+    assert answer.strip()                                        # the model answered
+    assert footer                                                # audit footer
 
 
-def test_quote_turn_fills_verbatim_via_fallback(tmp_path):
-    sess, fb, _ = _session(tmp_path)
+def test_quote_turn_never_shows_the_model_the_passage(tmp_path):
+    sess, _ = _session(tmp_path)
+    plan = _plan(sess, "quote the full text of chapter 2")
+    assert plan["mode"] == "quote"
+    assert "BETA_TWO" in plan["context"]                         # verbatim bytes held back
+    assert "BETA_TWO" not in str(plan["messages"])               # only a handle offer sent
+
+
+def test_quote_turn_returns_the_verbatim_passage(tmp_path, ollama):
+    sess, _ = _session(tmp_path, ollama)
     out = "".join(sess.turn(None, "quote the full text of chapter 2"))
-    # fake never emitted the handle -> fallback patched the real chapter-2 bytes
-    assert "BETA_TWO" in out
-    # and the backend was NOT shown the passage (only a handle offer)
-    assert "BETA_TWO" not in str(fb.seen[-1][0])
+    # filled in after the model answered: through the handle or the fallback
+    assert "BETA_TWO the second chapter body." in out
 
 
 def test_read_turn_injects_the_span_text(tmp_path):
-    sess, fb, _ = _session(tmp_path)
-    "".join(sess.turn(None, "summarize chapter 1"))
-    sysmsgs = [m for m in fb.seen[-1][0] if m["role"] == "system"]
-    assert sysmsgs and "ALPHA_ONE" in sysmsgs[0]["content"]   # chapter 1 injected
-    assert fb.seen[-1][1] and "num_ctx" in fb.seen[-1][1]     # context grown to fit
+    sess, _ = _session(tmp_path)
+    plan = _plan(sess, "summarize chapter 1")
+    assert plan["mode"] == "read"
+    sysmsgs = [m for m in plan["messages"] if m["role"] == "system"]
+    assert sysmsgs and "ALPHA_ONE" in sysmsgs[0]["content"]      # chapter 1 injected
+    assert plan["num_ctx"] > 0                                   # context grown to fit
 
 
 def test_inspect_reports_injected_context_without_calling_model(tmp_path):
-    sess, fb, _ = _session(tmp_path)
-    before = len(fb.seen)
+    # the backend points at a port nothing listens on: any model call would raise
+    sess, _ = _session(tmp_path, OllamaBackend(host="127.0.0.1:1", model="none"))
     r = sess.inspect("what is in the first chapter body?")
-    assert len(fb.seen) == before                 # model was NOT called
     assert r["mode"] == "normal"
     assert "ALPHA_ONE" in r["context"]            # the actual injected chunk text
     assert any(s["source"] for s in r["sources"])  # auditable sources
@@ -93,7 +133,7 @@ def _bible_ish_session(tmp_path):
         encoding="utf-8")
     store = Store(str(tmp_path / "g.db"))
     store.add_path(str(folder), "lib")
-    return Session(store, {"fake": FakeBackend()}, "fake")
+    return Session(store, {"ollama": _backend()}, "ollama")
 
 
 def test_quote_guard_rejects_unmatched_passage(tmp_path):
@@ -129,7 +169,7 @@ def _numbered_session(tmp_path):
         encoding="utf-8")
     store = Store(str(tmp_path / "g.db"))
     store.add_path(str(folder), "lib")
-    return Session(store, {"fake": FakeBackend()}, "fake")
+    return Session(store, {"ollama": _backend()}, "ollama")
 
 
 def test_bare_positional_reference_is_quoted(tmp_path):
@@ -147,12 +187,12 @@ def test_reference_inside_a_question_is_injected_not_quoted(tmp_path):
     assert "psalms ch23" in (r["context"] or "")   # the right passage injected
 
 
-def test_ask_and_store_persists_both_messages(tmp_path):
-    sess, _, store = _session(tmp_path)
+def test_ask_and_store_persists_both_messages(tmp_path, ollama):
+    sess, store = _session(tmp_path, ollama)
     conv_id, answer = sess.ask_and_store(None, "what is in chapter one?")
     conv = store.get_conversation(conv_id)
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
-    assert "ANSWER" in conv["messages"][1]["content"]
+    assert answer.strip() and conv["messages"][1]["content"] == answer
 
 
 # -- Setup screen: config mutation + ollama status (network-free) -------------

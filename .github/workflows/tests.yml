@@ -8,7 +8,10 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # 24.04, not ubuntu-latest: the 26.04 image has no Python 3.9, which we still support
+    runs-on: ubuntu-24.04
+    env:
+      GROUNDWIRE_TEST_MODEL: qwen2.5:0.5b
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +28,14 @@ jobs:
         run: python -c "from groundwire import Groundwire; print('import OK', Groundwire.__name__)"
       - name: Install pytest (test runner only; the package stays zero-dependency)
         run: pip install pytest
-      - name: Run tests (network-free)
-        # pytest, not unittest discover: unittest ignores the plain test_ functions
-        # in test_app, test_backends, test_mapreduce, test_spans and test_store.
+      - name: Start Ollama with the test model (the app tests use a real model)
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # the installer starts a systemd service; start it by hand if it did not
+          curl -sf http://127.0.0.1:11434/api/tags >/dev/null || (nohup ollama serve > /tmp/ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull "$GROUNDWIRE_TEST_MODEL"
+      - name: Run tests
+        # Network-free except the local Ollama. pytest, not unittest discover:
+        # unittest ignores the plain test_ functions in test_app, test_backends, test_mapreduce, test_spans and test_store.
         run: python -m pytest -v tests
