@@ -23,5 +23,9 @@ jobs:
         run: pip install -e .
       - name: Import check
         run: python -c "from groundwire import Groundwire; print('import OK', Groundwire.__name__)"
+      - name: Install pytest (test runner only; the package stays zero-dependency)
+        run: pip install pytest
       - name: Run tests (network-free)
-        run: python -m unittest discover -v tests
+        # pytest, not unittest discover: unittest ignores the plain test_ functions
+        # in test_app, test_backends, test_mapreduce, test_spans and test_store.
+        run: python -m pytest -v tests

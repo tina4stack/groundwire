@@ -172,7 +172,9 @@ class TestPersistence(unittest.TestCase):
         m.ingest_code("def get(): pass\ndef post(): pass\n", title="repo/r.py")
         m.repos.add("repo")
         before = [c for c, _, _ in m.retrieve("get", scope=None)]
-        path = os.path.join(tempfile.gettempdir(), "lm_test.pkl")
+        fd, path = tempfile.mkstemp(suffix=".pkl")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
         m.save(path)
 
         m2 = Groundwire(memory="bm25", k=3)
@@ -181,7 +183,6 @@ class TestPersistence(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(m2.source_of(before[0]), "repo/r.py")   # sources kept
         self.assertIn("repo", m2.repos)                          # repos kept
-        os.remove(path)
 
 
 class TestCapacityProtection(unittest.TestCase):
@@ -285,13 +286,14 @@ class TestSqliteFTSFolding(unittest.TestCase):
         m.ingest_code("class ForeignKeyField(Field): pass\n", title="repo/f.py")
         before = [c for c, _, _ in m.retrieve("foreign key", scope=None)]
         self.assertTrue(before)                       # reachable before save
-        path = os.path.join(tempfile.gettempdir(), "lm_fts_test.pkl")
+        fd, path = tempfile.mkstemp(suffix=".pkl")
+        os.close(fd)
+        self.addCleanup(os.remove, path)
         m.save(path)
         m2 = Groundwire(memory="sqlite_fts", k=3); m2.load(path)
         after = [c for c, _, _ in m2.retrieve("foreign key", scope=None)]
         self.assertEqual(before, after)               # re-fold on restore
         self.assertIn("ForeignKeyField", m2.retrieve("foreign key")[0][1])
-        os.remove(path)
 
 
 class TestSqliteFTSIsolation(unittest.TestCase):
